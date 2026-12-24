@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lantern Archipelago — an open-world delivery adventure</title>
+<style>
+ html,body{margin:0;height:100%;background:#0b2a3a;overflow:hidden;font-family:Georgia,serif}
+ #wrap{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(circle at 50% 30%,#17506b,#071c29)}
+ canvas{box-shadow:0 24px 80px #0009;border-radius:10px}
+</style></head><body><div id="wrap"><canvas id="c" width="1280" height="800"></canvas></div>
+<script>
+"use strict";
+const cv=document.getElementById('c'),x=cv.getContext('2d');
+const W=1280,H=800,WORLD={w:3600,h:2400};
+const keys={},mouse={x:0,y:0,down:false};
+let t=0,mode='foot',won=false,toast='',toastT=0,started=false;
+const player={x:520,y:1500,vx:0,vy:0,dir:1,step:0,lanterns:0,parcel:false,coins:0};
+const cam={x:0,y:0};
+const landmarks=[
+ {name:'Port Sunda',x:520,y:1500,c:'#e8b34b',kind:'port'},
+ {name:'Banyan Village',x:1150,y:980,c:'#d96c4f',kind:'village'},
+ {name:'Mist Temple',x:2050,y:560,c:'#b8a6d9',kind:'temple'},
+ {name:'Rice Terraces',x:2650,y:1250,c:'#7fbf5a',kind:'terraces'},
+ {name:'Volcano Shrine',x:3150,y:620,c:'#e4572e',kind:'volcano'},
+ {name:'Lighthouse',x:3250,y:1950,c:'#f2e3c6',kind:'lighthouse'}];
+const lanterns=[[900,1320],[1450,760],[1980,980],[2380,760],[2920,1580]].map(p=>({x:p[0],y:p[1],got:false}));
+const npcs=[{n:'Nara the ferryman',x:610,y:1430,c:'#2e86ab',line:'Take my boat at the dock — press B near water.'},
+ {n:'Elder Sari',x:1150,y:1040,c:'#c65d8f',line:'Five sky-lanterns fell across the isles. Bring them home.'},
+ {n:'Tomo the smith',x:2100,y:650,c:'#666',line:'The volcano shrine wakes when all lanterns burn.'},
+ {n:'Mina the farmer',x:2600,y:1330,c:'#4c956c',line:'Follow the gold route on your map, courier.'}];
+const trees=[],houses=[],rocks=[],flowers=[];
+function rnd(seed){let s=seed;return()=>{s=(s*1103515245+12345)%2147483648;return s/2147483648}}
+const R=rnd(20261225);
+for(let i=0;i<420;i++)trees.push({x:R()*WORLD.w,y:R()*WORLD.h,s:.7+R()*.9,hue:R()});
+for(let i=0;i<90;i++)rocks.push({x:R()*WORLD.w,y:R()*WORLD.h,s:8+R()*26});
+for(let i=0;i<260;i++)flowers.push({x:R()*WORLD.w,y:R()*WORLD.h,c:['#ffd166','#ef476f','#f8f9fa','#c77dff'][i%4]});
+landmarks.forEach((L,li)=>{for(let i=0;i<9;i++){const a=R()*6.28,d=90+R()*190;houses.push({x:L.x+Math.cos(a)*d,y:L.y+Math.sin(a)*d*.7,w:54+R()*40,c:['#f4e1c1','#e9c46a','#e76f51','#a8dadc'][i%4],roof:['#9d4edd','#bc4749','#386641','#264653'][(i+li)%4]})}});
+function riverX(y){return 1750+Math.sin(y/420)*260}
+function isWater(px,py){return Math.abs(px-riverX(py))<120||px<180||py>WORLD.h-170||(px>2950&&py>1750&&Math.hypot(px-3300,py-2150)<420)}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function say(s){toast=s;toastT=5}
+const shot=new URLSearchParams(location.search).get('shot');
+if(shot==='2'){player.x=1030;player.y=1130;player.lanterns=2;lanterns[0].got=lanterns[1].got=true;started=true;say('Elder Sari: Two lanterns home. Three still sleep in the wilds.')}
+if(shot==='3'){player.x=riverX(1300);player.y=1300;mode='boat';player.lanterns=3;lanterns.slice(0,3).forEach(l=>l.got=true);started=true;say('Sailing the Serpent River — hold W, steer with A/D')}
+if(shot==='4'){player.x=3150;player.y=760;player.lanterns=5;lanterns.forEach(l=>l.got=true);started=true;say('All five lanterns burn. The Volcano Shrine is awake!')}
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;started=true;
+ if(e.key.toLowerCase()==='b'){const near=isWater(player.x+90,player.y)||isWater(player.x,player.y);
+  if(mode==='foot'&&near){mode='boat';player.x=riverX(player.y);say('You board the little boat. WASD to sail.')}
+  else if(mode==='boat'){mode='foot';player.x+=150;say('You step ashore.')}}
+ if(e.key.toLowerCase()==='e'){const n=npcs.find(n=>dist(player,n)<110);if(n)say(n.n+': '+n.line);
+  const L=landmarks.find(l=>dist(player,l)<130);if(L&&L.kind==='port'&&!player.parcel){player.parcel=true;say('Parcel collected! Deliver it to the Lighthouse (gold route).')}
+  if(L&&L.kind==='lighthouse'&&player.parcel){player.parcel=false;player.coins+=50;say('+50 coins! The lighthouse keeper beams.')}
+  if(L&&L.kind==='volcano'&&player.lanterns>=5&&!won){won=true;say('You win! Dawn returns to the Lantern Archipelago.')}}});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();mouse.x=(e.clientX-r.left)*W/r.width;mouse.y=(e.clientY-r.top)*H/r.height});
+cv.addEventListener('mousedown',()=>{mouse.down=true;started=true});addEventListener('mouseup',()=>mouse.down=false);
+function update(dt){t+=dt;if(toastT>0)toastT-=dt;
+ let ax=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
+ let ay=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+ if(mouse.down){const dx=mouse.x-W/2,dy=mouse.y-H/2,d=Math.hypot(dx,dy);if(d>40){ax=dx/d;ay=dy/d}}
+ const sp=mode==='boat'?300:(keys.shift?330:215),m=Math.hypot(ax,ay)||1;
+ const nx=player.x+ax/m*sp*dt*(ax||ay?1:0),ny=player.y+ay/m*sp*dt*(ax||ay?1:0);
+ if(ax)player.dir=ax>0?1:-1;
+ if(mode==='boat'){if(isWater(nx,ny)){player.x=nx;player.y=ny}}
+ else if(!isWater(nx,ny)){player.x=nx;player.y=ny}
+ player.x=Math.max(40,Math.min(WORLD.w-40,player.x));player.y=Math.max(40,Math.min(WORLD.h-40,player.y));
+ if(ax||ay)player.step+=dt*10;
+ lanterns.forEach(l=>{if(!l.got&&dist(player,l)<55){l.got=true;player.lanterns++;say('Sky-lantern recovered '+player.lanterns+' / 5'+(player.lanterns===5?' — go to the Volcano Shrine, press E!':''))}});
+ cam.x=Math.max(0,Math.min(WORLD.w-W,player.x-W/2));cam.y=Math.max(0,Math.min(WORLD.h-H,player.y-H/2));}
+function rr(a,b,w,h,r){x.beginPath();x.roundRect(a,b,w,h,r)}
+function draw(){const day=.5+.5*Math.sin(t/40);
+ // sea + land
+ const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#2a9d8f');g.addColorStop(1,'#14666b');x.fillStyle=g;x.fillRect(0,0,W,H);
+ x.save();x.translate(-cam.x,-cam.y);
+ x.fillStyle='#79b473';rr(150,60,WORLD.w-260,WORLD.h-180,180);x.fill();
+ x.fillStyle='#8fce7e';rr(230,140,WORLD.w-420,WORLD.h-330,150);x.fill();
+ // biomes
+ x.fillStyle='#a7c95788';x.beginPath();x.ellipse(2650,1250,620,420,.4,0,7);x.fill();
+ x.fillStyle='#6a994e88';x.beginPath();x.ellipse(1200,800,700,480,-.3,0,7);x.fill();
+ x.fillStyle='#bcb8b188';x.beginPath();x.ellipse(3100,620,520,430,0,0,7);x.fill();
+ // river
+ x.strokeStyle='#48cae4';x.lineWidth=230;x.lineCap='round';x.beginPath();
+ for(let y=0;y<=WORLD.h;y+=60){const px=riverX(y);y===0?x.moveTo(px,y):x.lineTo(px,y)}x.stroke();
+ x.strokeStyle='#90e0ef';x.lineWidth=150;x.stroke();
+ x.strokeStyle='#caf0f866';x.lineWidth=8;
+ for(let i=0;i<26;i++){const y=(i*173+t*36)%WORLD.h;x.beginPath();x.moveTo(riverX(y)-70,y);x.quadraticCurveTo(riverX(y),y+18,riverX(y)+70,y);x.stroke()}
+ // roads / gold route
+ x.strokeStyle='#d9b382';x.lineWidth=44;x.lineJoin='round';x.beginPath();
+ landmarks.forEach((L,i)=>i===0?x.moveTo(L.x,L.y):x.lineTo(L.x,L.y));x.stroke();
+ x.strokeStyle='#ffd166';x.lineWidth=7;x.setLineDash([22,18]);x.lineDashOffset=-t*40;x.beginPath();
+ landmarks.forEach((L,i)=>i===0?x.moveTo(L.x,L.y):x.lineTo(L.x,L.y));x.stroke();x.setLineDash([]);
+ // bridge
+ x.fillStyle='#8b5e34';x.fillRect(riverX(1180)-190,1150,380,58);
+ x.fillStyle='#a9713f';for(let i=0;i<10;i++)x.fillRect(riverX(1180)-180+i*38,1154,28,50);
+ flowers.forEach(f=>{if(f.x>cam.x-30&&f.x<cam.x+W+30&&f.y>cam.y-30&&f.y<cam.y+H+30){x.fillStyle=f.c;x.beginPath();x.arc(f.x,f.y,4,0,7);x.fill()}});
+ rocks.forEach(r=>{x.fillStyle='#8d99ae';x.beginPath();x.ellipse(r.x,r.y,r.s,r.s*.65,.4,0,7);x.fill();x.fillStyle='#adb5bd';x.beginPath();x.ellipse(r.x-r.s*.25,r.y-r.s*.2,r.s*.55,r.s*.35,.4,0,7);x.fill()});
+ houses.forEach(h=>{x.fillStyle='#0003';x.beginPath();x.ellipse(h.x+8,h.y+h.w*.42,h.w*.62,13,0,0,7);x.fill();
+  x.fillStyle=h.c;x.fillRect(h.x-h.w/2,h.y-h.w*.32,h.w,h.w*.68);
+  x.fillStyle=h.roof;x.beginPath();x.moveTo(h.x-h.w*.68,h.y-h.w*.3);x.lineTo(h.x,h.y-h.w*.95);x.lineTo(h.x+h.w*.68,h.y-h.w*.3);x.closePath();x.fill();
+  x.fillStyle='#5a3a22';x.fillRect(h.x-9,h.y+2,18,h.w*.34);x.fillStyle='#ffe9a8';x.fillRect(h.x-h.w*.34,h.y-8,15,15);x.fillRect(h.x+h.w*.2,h.y-8,15,15)});
+ // landmarks
+ landmarks.forEach(L=>{x.fillStyle='#0003';x.beginPath();x.ellipse(L.x,L.y+44,86,18,0,0,7);x.fill();
+  if(L.kind==='volcano'){x.fillStyle='#6c5849';x.beginPath();x.moveTo(L.x-190,L.y+70);x.lineTo(L.x,L.y-230);x.lineTo(L.x+190,L.y+70);x.closePath();x.fill();
+   x.fillStyle='#e4572e';x.beginPath();x.ellipse(L.x,L.y-218,48,17,0,0,7);x.fill();
+   x.strokeStyle='#ff8500';x.lineWidth=13;x.beginPath();x.moveTo(L.x,L.y-210);x.quadraticCurveTo(L.x+45,L.y-60,L.x+20,L.y+66);x.stroke()}
+  else if(L.kind==='lighthouse'){x.fillStyle='#f8f9fa';x.fillRect(L.x-34,L.y-190,68,240);
+   x.fillStyle='#e63946';x.fillRect(L.x-34,L.y-150,68,38);x.fillRect(L.x-34,L.y-66,68,38);
+   x.fillStyle='#ffd60a';x.beginPath();x.arc(L.x,L.y-205,24,0,7);x.fill();
+   const a=t*.7;x.fillStyle='#ffd60a33';x.beginPath();x.moveTo(L.x,L.y-205);x.lineTo(L.x+Math.cos(a)*430,L.y-205+Math.sin(a)*430);x.lineTo(L.x+Math.cos(a+.32)*430,L.y-205+Math.sin(a+.32)*430);x.fill()}
+  else if(L.kind==='temple'){x.fillStyle='#8e7cc3';[-70,-42,-16].forEach((o,i)=>{x.fillRect(L.x+o,L.y-40-i*52,-o*2,42);x.fillStyle='#6d597a';x.beginPath();x.moveTo(L.x+o-18,L.y-40-i*52);x.lineTo(L.x,L.y-105-i*52);x.lineTo(L.x-o+18,L.y-40-i*52);x.fill();x.fillStyle='#8e7cc3'})}
+  else if(L.kind==='terraces'){for(let i=0;i<5;i++){x.strokeStyle=i%2?'#7fbf5a':'#a7c957';x.lineWidth=17;x.beginPath();x.ellipse(L.x,L.y,190-i*30,105-i*16,0,.15,3.0);x.stroke()}}
+  else{x.fillStyle=L.c;x.beginPath();x.arc(L.x,L.y-58,42,0,7);x.fill();x.fillStyle='#fff3d6';x.font='bold 34px Georgia';x.textAlign='center';x.fillText(L.kind==='port'?'⚓':'✦',L.x,L.y-45)}
+  x.font='bold 25px Georgia';x.textAlign='center';x.lineWidth=5;x.strokeStyle='#17301f';x.strokeText(L.name,L.x,L.y+86);x.fillStyle='#fff8e1';x.fillText(L.name,L.x,L.y+86)});
+ trees.forEach(tr=>{if(tr.x<cam.x-70||tr.x>cam.x+W+70||tr.y<cam.y-90||tr.y>cam.y+H+70||isWater(tr.x,tr.y))return;
+  x.fillStyle='#5a3a22';x.fillRect(tr.x-5*tr.s,tr.y,10*tr.s,34*tr.s);
+  x.fillStyle=tr.hue>.82?'#e5989b':(tr.hue>.45?'#2d6a4f':'#40916c');
+  [[0,-42,38],[-30,-18,29],[30,-18,29]].forEach(o=>{x.beginPath();x.arc(tr.x+o[0]*tr.s,tr.y+o[1]*tr.s,o[2]*tr.s,0,7);x.fill()});
+  x.fillStyle='#ffffff2e';x.beginPath();x.arc(tr.x-13*tr.s,tr.y-55*tr.s,15*tr.s,0,7);x.fill()});
+ lanterns.forEach((l,i)=>{if(l.got)return;const bob=Math.sin(t*2.4+i)*9;
+  const rg=x.createRadialGradient(l.x,l.y+bob,4,l.x,l.y+bob,86);rg.addColorStop(0,'#ffe66daa');rg.addColorStop(1,'#ffe66d00');x.fillStyle=rg;x.beginPath();x.arc(l.x,l.y+bob,86,0,7);x.fill();
+  x.fillStyle='#ffb703';rr(l.x-24,l.y-34+bob,48,64,22);x.fill();x.fillStyle='#fb8500';x.fillRect(l.x-24,l.y-8+bob,48,9);
+  x.fillStyle='#7f4f24';x.fillRect(l.x-15,l.y-44+bob,30,10);x.fillRect(l.x-15,l.y+30+bob,30,10)});
+ npcs.forEach(n=>drawPerson(n.x,n.y,n.c,1,Math.sin(t*2+n.x)*2,n.n));
+ drawPlayer();
+ // clouds
+ x.fillStyle='#ffffff55';for(let i=0;i<9;i++){const cx=(i*613+t*22)%(WORLD.w+500)-250,cy=180+i*245;x.beginPath();x.ellipse(cx,cy,150,42,0,0,7);x.ellipse(cx+95,cy+12,105,34,0,0,7);x.fill()}
+ x.restore();
+ // dusk tint
+ x.fillStyle='rgba(20,24,82,'+(0.16*(1-day))+')';x.fillRect(0,0,W,H);
+ hud();
+ if(!started&&!shot)title();
+ if(won){x.fillStyle='#071c29cc';x.fillRect(0,0,W,H);x.fillStyle='#ffd166';x.font='bold 74px Georgia';x.textAlign='center';x.fillText('DAWN RETURNS',W/2,340);
+  x.fillStyle='#fff8e1';x.font='30px Georgia';x.fillText('All five sky-lanterns burn above the archipelago.',W/2,405);
+  x.font='24px Georgia';x.fillText('Coins earned: '+player.coins+'   ·   Refresh to play again',W/2,460)}}
+function drawPerson(px,py,c,dir,bob,label){x.fillStyle='#0003';x.beginPath();x.ellipse(px,py+42,30,9,0,0,7);x.fill();
+ x.strokeStyle='#263238';x.lineWidth=11;x.lineCap='round';
+ x.beginPath();x.moveTo(px,py+12);x.lineTo(px-15,py+42+bob);x.moveTo(px,py+12);x.lineTo(px+15,py+42-bob);x.stroke();
+ x.fillStyle=c;rr(px-24,py-28,48,52,17);x.fill();
+ x.strokeStyle=c;x.lineWidth=12;x.beginPath();x.moveTo(px-20,py-12);x.lineTo(px-38,py+18-bob);x.moveTo(px+20,py-12);x.lineTo(px+38,py+18+bob);x.stroke();
+ x.fillStyle='#f2c29b';x.beginPath();x.arc(px,py-52,25,0,7);x.fill();
+ x.fillStyle='#263238';x.beginPath();x.arc(px,py-62,25,Math.PI,0);x.fill();
+ x.fillStyle='#263238';x.beginPath();x.arc(px+dir*8,py-50,3.4,0,7);x.fill();
+ if(label){x.font='bold 17px Georgia';x.textAlign='center';x.lineWidth=4;x.strokeStyle='#17301f';x.strokeText(label,px,py-92);x.fillStyle='#fff';x.fillText(label,px,py-92)}}
+function drawPlayer(){if(mode==='boat'){x.fillStyle='#0003';x.beginPath();x.ellipse(player.x,player.y+38,74,16,0,0,7);x.fill();
+  x.fillStyle='#8b5e34';x.beginPath();x.moveTo(player.x-88,player.y+18);x.quadraticCurveTo(player.x,player.y+66,player.x+88,player.y+18);x.lineTo(player.x+62,player.y-16);x.lineTo(player.x-62,player.y-16);x.closePath();x.fill();
+  x.fillStyle='#e9c46a';x.fillRect(player.x-62,player.y-24,124,13);
+  x.strokeStyle='#5a3a22';x.lineWidth=7;x.beginPath();x.moveTo(player.x,player.y-18);x.lineTo(player.x,player.y-138);x.stroke();
+  x.fillStyle='#fff3d6';x.beginPath();x.moveTo(player.x+4,player.y-136);x.quadraticCurveTo(player.x+76,player.y-88,player.x+4,player.y-34);x.fill();
+  drawPerson(player.x-28,player.y-28,'#e76f51',player.dir,0,'You')}
+ else drawPerson(player.x,player.y,'#e76f51',player.dir,Math.sin(player.step)*7,'You');
+ if(player.parcel){x.fillStyle='#bc6c25';x.fillRect(player.x+24,player.y-24,30,26);x.strokeStyle='#7f4f24';x.strokeRect(player.x+24,player.y-24,30,26)}}
+function hud(){x.fillStyle='#071c29d9';rr(22,22,430,118,18);x.fill();x.strokeStyle='#ffd166';x.lineWidth=2;rr(22,22,430,118,18);x.stroke();
+ x.fillStyle='#ffd166';x.font='bold 27px Georgia';x.textAlign='left';x.fillText('🏮 Lantern Archipelago',42,60);
+ x.fillStyle='#fff8e1';x.font='21px Georgia';
+ x.fillText('Lanterns '+player.lanterns+' / 5    Coins '+player.coins+(player.parcel?'    📦 parcel':'')+'    '+(mode==='boat'?'⛵ boat':'🥾 on foot'),42,94);
+ x.font='17px Georgia';x.fillStyle='#cfe8ef';x.fillText('WASD / mouse move · Shift run · E talk · B boat',42,122);
+ // quest
+ const q=player.lanterns<5?'Quest: recover the 5 sky-lanterns (glowing gold)':'Quest: Volcano Shrine — press E';
+ x.fillStyle='#071c29c9';rr(22,H-66,560,44,14);x.fill();x.fillStyle='#ffe9a8';x.font='bold 20px Georgia';x.fillText(q,40,H-37);
+ // minimap
+ const mx=W-322,my=22,mw=300,mh=200;x.fillStyle='#0d3b4dd9';rr(mx,my,mw,mh,16);x.fill();x.strokeStyle='#ffd166';rr(mx,my,mw,mh,16);x.stroke();
+ x.fillStyle='#79b473';rr(mx+12,my+12,mw-24,mh-24,24);x.fill();
+ x.strokeStyle='#48cae4';x.lineWidth=13;x.beginPath();for(let yy=0;yy<=WORLD.h;yy+=160){const px=mx+riverX(yy)/WORLD.w*mw,py=my+yy/WORLD.h*mh;yy===0?x.moveTo(px,py):x.lineTo(px,py)}x.stroke();
+ x.strokeStyle='#ffd166';x.lineWidth=3;x.setLineDash([6,5]);x.beginPath();landmarks.forEach((L,i)=>{const px=mx+L.x/WORLD.w*mw,py=my+L.y/WORLD.h*mh;i===0?x.moveTo(px,py):x.lineTo(px,py)});x.stroke();x.setLineDash([]);
+ landmarks.forEach(L=>{x.fillStyle=L.c;x.beginPath();x.arc(mx+L.x/WORLD.w*mw,my+L.y/WORLD.h*mh,6,0,7);x.fill()});
+ lanterns.forEach(l=>{if(!l.got){x.fillStyle='#ffb703';x.beginPath();x.arc(mx+l.x/WORLD.w*mw,my+l.y/WORLD.h*mh,5+Math.sin(t*5)*1.5,0,7);x.fill()}});
+ x.fillStyle='#e63946';x.strokeStyle='#fff';x.lineWidth=2;x.beginPath();x.arc(mx+player.x/WORLD.w*mw,my+player.y/WORLD.h*mh,7,0,7);x.fill();x.stroke();
+ x.fillStyle='#fff8e1';x.font='bold 16px Georgia';x.fillText('MAP · gold route',mx+16,my+mh-12);
+ if(toastT>0){x.font='bold 21px Georgia';x.fillStyle='#fff8e1ee';const wdt=Math.min(980,64+x.measureText(toast).width);rr(W/2-wdt/2,H-132,wdt,52,16);x.fill();
+  x.fillStyle='#263238';x.textAlign='center';x.fillText(toast,W/2,H-99);x.textAlign='left'}}
+function title(){x.fillStyle='#071c29b8';x.fillRect(0,0,W,H);x.textAlign='center';
+ x.fillStyle='#ffd166';x.font='bold 82px Georgia';x.fillText('LANTERN',W/2,300);x.fillText('ARCHIPELAGO',W/2,388);
+ x.fillStyle='#fff8e1';x.font='27px Georgia';x.fillText('Cross a living island world on foot and by boat.',W/2,452);
+ x.fillText('Recover five fallen sky-lanterns. Wake the Volcano Shrine.',W/2,490);
+ x.fillStyle='#90e0ef';x.font='bold 24px Georgia';x.fillText('Press any key or click to begin',W/2,560);x.textAlign='left'}
+let last=performance.now();
+function frame(now){const dt=Math.min(.033,(now-last)/1000);last=now;if(started||shot)update(dt);else t+=dt;draw();requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+window.__game={player,landmarks,lanterns,update,draw,get mode(){return mode}};
+</script></body></html>
