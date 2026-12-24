@@ -1,20 +1,29 @@
-// Lantern Archipelago — static server for the offline browser game in game/.
-// Run: node main.ts   (Node 22+; no dependencies, no network calls out)
-import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+// Lantern Archipelago — hand-in program (Node 22+, no dependencies).
+// Copies game/ and screenshots/ beside this file to the output directory
+// (MAKEFUN_OUTPUT_DIR, else /output) and writes dossier.json there with the
+// vendored make.fun library, exactly as the kit's starter does.
+// Local check: mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import path from "node:path";
+import { buildDossier, type DossierCaps } from "./vendor/makefun-game.ts";
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "game");
-const port = Number(process.env.PORT || 8080);
+const here = fileURLToPath(new URL(".", import.meta.url));
+const out = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 
-createServer(async (req, res) => {
-  const rel = (req.url || "/").split("?")[0];
-  const file = path.join(root, rel === "/" ? "index.html" : rel);
-  if (!file.startsWith(root)) { res.writeHead(403).end("forbidden"); return; }
-  try {
-    const body = await readFile(file);
-    res.writeHead(200, { "content-type": file.endsWith(".html") ? "text/html" : "application/octet-stream" });
-    res.end(body);
-  } catch { res.writeHead(404).end("not found"); }
-}).listen(port, () => console.log(`Lantern Archipelago at http://localhost:${port}`));
+mkdirSync(out, { recursive: true });
+cpSync(join(here, "game"), join(out, "game"), { recursive: true });
+mkdirSync(join(out, "screenshots"), { recursive: true });
+if (existsSync(join(here, "screenshots"))) {
+  cpSync(join(here, "screenshots"), join(out, "screenshots"), { recursive: true });
+}
+
+const caps: DossierCaps = {
+  text_max_bytes: 163840,
+  screenshots: { max: 4, max_bytes: 262144 },
+  game_max_files: 993,
+  game_max_bytes: 50331648,
+  game_path_max_bytes: 1000,
+};
+writeFileSync(join(out, "dossier.json"), buildDossier(out, caps));
+console.log("Lantern Archipelago dossier written to", join(out, "dossier.json"));
